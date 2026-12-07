@@ -93,6 +93,11 @@ function cluster_init() {
 
   wait_for_nginx_ingress
 
+  # Optional second controller (no-op unless TRAEFIK_INGRESS=true). Applied
+  # before the CoreDNS override so its ClusterIP is available for the split.
+  apply_traefik_ingress
+  wait_for_traefik_ingress
+
   if [ "${COREDNS_DOMAIN_OVERRIDE}" == true ]; then
     apply_coredns_domain_override
   fi
@@ -151,6 +156,46 @@ function wait_for_nginx_ingress() {
   pop_fn
 }
 
+# --- Traefik ingress controller (optional, alongside ingress-nginx) ----------
+# No-ops unless TRAEFIK_INGRESS=true. Only a kind variant is provided; k3s users
+# must add config/ingress/traefik/k3s.
+function apply_traefik_ingress() {
+  [ "${TRAEFIK_INGRESS}" = true ] || return 0
+
+  push_fn "Applying Traefik ingress controller"
+
+  $KUSTOMIZE_BUILD ../config/ingress/traefik/${CLUSTER_RUNTIME} | kubectl apply -f -
+
+  sleep 5
+
+  pop_fn
+}
+
+function delete_traefik_ingress() {
+  [ "${TRAEFIK_INGRESS}" = true ] || return 0
+
+  push_fn "Deleting Traefik ingress controller"
+
+  $KUSTOMIZE_BUILD ../config/ingress/traefik/${CLUSTER_RUNTIME} | kubectl delete --ignore-not-found=true -f -
+
+  pop_fn
+}
+
+function wait_for_traefik_ingress() {
+  [ "${TRAEFIK_INGRESS}" = true ] || return 0
+
+  push_fn "Waiting for Traefik ingress controller"
+
+  sleep 5
+
+  kubectl wait --namespace traefik \
+    --for=condition=ready pod \
+    --selector=app.kubernetes.io/name=traefik \
+    --timeout=2m
+
+  pop_fn
+}
+
 # Allow pods running in kubernetes to access services at the ingress domain *.localho.st.
 #
 # This function identifies the CLUSTER-IP for the ingress controller and overrides the coredns
@@ -161,6 +206,27 @@ function wait_for_nginx_ingress() {
 function apply_coredns_domain_override() {
 
   CLUSTER_IP=$(kubectl -n ingress-nginx get svc ingress-nginx-controller -o json | jq -r .spec.clusterIP)
+
+  # When Traefik is enabled, resolve the Traefik-routed node hostnames to the
+  # Traefik controller's ClusterIP (so in-cluster clients — e.g. cross-org gossip
+  # to a routed peer's advertised external endpoint — reach Traefik), while every
+  # other *.localho.st name keeps routing to ingress-nginx. The per-host `rewrite
+  # stop` rules are evaluated before the wildcard rewrite and halt on a match, so
+  # a routed host never falls through to the nginx wildcard.
+  TRAEFIK_REWRITES=""
+  TRAEFIK_HOSTS_ENTRY=""
+  if [ "${TRAEFIK_INGRESS}" = true ]; then
+    TRAEFIK_IP=$(kubectl -n traefik get svc traefik -o json | jq -r .spec.clusterIP)
+    local h
+    for h in $(traefik_node_hosts); do
+      TRAEFIK_REWRITES="${TRAEFIK_REWRITES}        rewrite stop name exact ${h} host.traefik.internal
+"
+    done
+    TRAEFIK_HOSTS_ENTRY="          ${TRAEFIK_IP} host.traefik.internal
+"
+    log "CoreDNS: routing $(echo $(traefik_node_hosts)) to Traefik CLUSTER-IP $TRAEFIK_IP"
+  fi
+
   push_fn "Applying CoreDNS overrides for ingress domain $INGRESS_DOMAIN at CLUSTER-IP $CLUSTER_IP"
 
   cat <<EOF | kubectl apply -f -
@@ -178,9 +244,9 @@ data:
            lameduck 5s
         }
         ready
-        rewrite name regex (.*)\.localho\.st host.ingress.internal
+${TRAEFIK_REWRITES}        rewrite name regex (.*)\.localho\.st host.ingress.internal
         hosts {
-          ${CLUSTER_IP} host.ingress.internal
+${TRAEFIK_HOSTS_ENTRY}          ${CLUSTER_IP} host.ingress.internal
           fallthrough
         }
         kubernetes cluster.local in-addr.arpa ip6.arpa {
@@ -207,6 +273,7 @@ EOF
 function cluster_clean() {
   delete_fabric_crds
   delete_nginx_ingress
+  delete_traefik_ingress
 }
 
 

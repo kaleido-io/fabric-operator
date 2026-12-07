@@ -1,0 +1,132 @@
+#
+# Copyright contributors to the Hyperledger Fabric Operator project
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at:
+#
+# 	  http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# Traefik ingress controller for the sample-network, used as an ALTERNATIVE to
+# ingress-nginx for a subset of Fabric nodes so a single test network exercises
+# both controllers (see scripts/traefik.sh and README.md).
+#
+# Unlike ingress-nginx, Traefik cannot express TLS passthrough through a plain
+# Kubernetes `Ingress`. Passthrough is configured per node with Traefik's own
+# `IngressRouteTCP` custom resource (tls.passthrough: true + HostSNI(...)),
+# applied by scripts/traefik.sh. This controller only enables the KubernetesCRD
+# provider, so it deliberately ignores plain `Ingress` objects (those remain the
+# domain of ingress-nginx).
+#
+# Runs on its own host port (TRAEFIK_HTTPS_PORT, default 8443) so it coexists
+# with ingress-nginx on :443 on the same KinD node.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: traefik
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: traefik-ingress-controller
+  namespace: traefik
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: traefik-ingress-controller
+  namespace: traefik
+  labels:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/component: controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: traefik
+      app.kubernetes.io/component: controller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: traefik
+        app.kubernetes.io/component: controller
+    spec:
+      serviceAccountName: traefik-ingress-controller
+      # Pin to the ingress-ready KinD node so hostPort 8443 lands where the
+      # cluster's extraPortMapping forwards host :8443 (see scripts/kind.sh).
+      nodeSelector:
+        ingress-ready: "true"
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Equal
+          effect: NoSchedule
+        - key: node-role.kubernetes.io/master
+          operator: Equal
+          effect: NoSchedule
+      containers:
+        - name: traefik
+          image: traefik:v3.3.6
+          args:
+            # Dashboard/health entrypoint (internal only).
+            - --entrypoints.traefik.address=:9000
+            # TLS passthrough entrypoint for Fabric gRPC. L4 only: IngressRouteTCP
+            # with tls.passthrough binds here and routes by TLS SNI.
+            - --entrypoints.websecure.address=:8443
+            # Only watch Traefik CRDs (IngressRouteTCP). Plain Ingress objects
+            # are left to ingress-nginx.
+            - --providers.kubernetescrd
+            - --providers.kubernetescrd.allowexternalnameservices=true
+            - --ping=true
+            - --ping.entrypoint=traefik
+            - --log.level=INFO
+          ports:
+            - name: websecure
+              containerPort: 8443
+              hostPort: 8443
+              protocol: TCP
+            - name: traefik
+              containerPort: 9000
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: 9000
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: 9000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik
+  namespace: traefik
+  labels:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/component: controller
+spec:
+  # ClusterIP so in-cluster clients (e.g. cross-org gossip to a Traefik-routed
+  # peer's advertised external endpoint) can reach the passthrough entrypoint at
+  # <clusterIP>:8443. Host access uses the pod hostPort above.
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: traefik
+    app.kubernetes.io/component: controller
+  ports:
+    - name: websecure
+      port: 8443
+      targetPort: 8443
+      protocol: TCP

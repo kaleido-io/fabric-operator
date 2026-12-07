@@ -36,6 +36,13 @@ trap "exit_fn" EXIT
 export PATH=$PWD:$PWD/bin:$PATH
 export TEST_NETWORK_INGRESS_DOMAIN=localho.st
 
+# Exercise a mixed ingress: org2-peer1 and org0-orderersnode1 are routed through
+# Traefik (TLS-passthrough IngressRouteTCP on :8443) while every other node stays
+# on ingress-nginx (:443). channel create / chaincode install+approve+commit then
+# drive the Traefik-routed peer and orderer automatically (port-aware addressing
+# in scripts/utils.sh + scripts/chaincode.sh). Set to false for nginx-only.
+export TEST_NETWORK_TRAEFIK_INGRESS=true
+
 echo "Starting E2E Test.  Environment:"
 printenv | sort
 
@@ -100,7 +107,7 @@ peer lifecycle \
   --version       1 \
   --package-id    ${PACKAGE_ID} \
   --sequence      1 \
-  --orderer       test-network-org0-orderersnode1-orderer.${TEST_NETWORK_INGRESS_DOMAIN}:443 \
+  --orderer       test-network-org0-orderersnode1-orderer.${TEST_NETWORK_INGRESS_DOMAIN}:8443 \
   --tls --cafile  $PWD/temp/channel-msp/ordererOrganizations/org0/orderers/org0-orderersnode1/tls/signcerts/tls-cert.pem \
   --connTimeout   15s
 
@@ -110,7 +117,7 @@ peer lifecycle \
   --name          conga-nft-contract \
   --version       1 \
   --sequence      1 \
-  --orderer       test-network-org0-orderersnode1-orderer.${TEST_NETWORK_INGRESS_DOMAIN}:443 \
+  --orderer       test-network-org0-orderersnode1-orderer.${TEST_NETWORK_INGRESS_DOMAIN}:8443 \
   --tls --cafile  $PWD/temp/channel-msp/ordererOrganizations/org0/orderers/org0-orderersnode1/tls/signcerts/tls-cert.pem \
   --connTimeout   15s
 

@@ -112,7 +112,7 @@ function invoke_chaincode() {
     -n              $cc_name \
     -C              $CHANNEL_NAME \
     -c              $@ \
-    --orderer       ${NS}-org0-orderersnode1-orderer.${INGRESS_DOMAIN}:443 \
+    --orderer       ${NS}-org0-orderersnode1-orderer.${INGRESS_DOMAIN}:$(node_ingress_port orderer org0-orderersnode1) \
     --tls --cafile  ${TEMP_DIR}/channel-msp/ordererOrganizations/org0/orderers/org0-orderersnode1/tls/signcerts/tls-cert.pem \
     --connTimeout   ${ORDERER_TIMEOUT}
 
@@ -286,7 +286,7 @@ function approve_chaincode() {
     --version       1 \
     --package-id    ${cc_id} \
     --sequence      1 \
-    --orderer       ${NS}-org0-orderersnode1-orderer.${INGRESS_DOMAIN}:443 \
+    --orderer       ${NS}-org0-orderersnode1-orderer.${INGRESS_DOMAIN}:$(node_ingress_port orderer org0-orderersnode1) \
     --tls --cafile  ${TEMP_DIR}/channel-msp/ordererOrganizations/org0/orderers/org0-orderersnode1/tls/signcerts/tls-cert.pem \
     --connTimeout   ${ORDERER_TIMEOUT}
 
@@ -308,7 +308,7 @@ function commit_chaincode() {
     --name          ${cc_name} \
     --version       1 \
     --sequence      1 \
-    --orderer       ${NS}-org0-orderersnode1-orderer.${INGRESS_DOMAIN}:443 \
+    --orderer       ${NS}-org0-orderersnode1-orderer.${INGRESS_DOMAIN}:$(node_ingress_port orderer org0-orderersnode1) \
     --tls --cafile  ${TEMP_DIR}/channel-msp/ordererOrganizations/org0/orderers/org0-orderersnode1/tls/signcerts/tls-cert.pem \
     --connTimeout   ${ORDERER_TIMEOUT}
 

@@ -55,6 +55,30 @@ For **local clusters**, set the ingress wildcard domain to the host loopback int
 export TEST_NETWORK_INGRESS_DOMAIN=localho.st
 ```
 
+#### Mixed ingress: Traefik alongside Nginx (TLS passthrough)
+
+To validate the network against more than one ingress controller, a subset of nodes can be routed
+through [Traefik](https://traefik.io/) instead of Nginx **in the same network**. Nginx cannot be
+replaced wholesale here because the two controllers coexist — Nginx keeps `:443` and Traefik is
+exposed on its own host port (default `:8443`).
+
+Unlike Nginx (plain `Ingress` + the `ssl-passthrough` annotation), Traefik cannot express TLS
+passthrough through a Kubernetes `Ingress`; it requires Traefik's own `IngressRouteTCP` **custom
+resource** (`tls.passthrough: true` + `HostSNI(...)`). The sample network generates and applies one
+per routed node automatically (see `scripts/traefik.sh`).
+
+```shell
+export TEST_NETWORK_TRAEFIK_INGRESS=true
+# space-separated type:name list; these default to a peer + an orderer node
+export TEST_NETWORK_TRAEFIK_NODES="peer:org2-peer1 orderer:org0-orderersnode1"
+export TEST_NETWORK_TRAEFIK_HTTPS_PORT=8443
+```
+
+Routed nodes are then reached on `:8443` (e.g. `test-network-org2-peer1-peer.localho.st:8443`) while
+every other node stays on Nginx `:443`. Channel join and chaincode install/approve/commit address the
+routed peer and orderer on the correct port automatically. The default (`false`) is unchanged,
+Nginx-only behavior.
+
 For **cloud-based clusters**, set the ingress wildcard domain to the public DNS A record:
 ```shell
 export TEST_NETWORK_INGRESS_DOMAIN=test-network.example.com

@@ -47,6 +47,10 @@ function network_up() {
   wait_for ibporderer org0-orderersnode1
   wait_for ibporderer org0-orderersnode2
   wait_for ibporderer org0-orderersnode3
+
+  # Expose the Traefik-routed nodes via TLS-passthrough IngressRouteTCP (no-op
+  # unless TRAEFIK_INGRESS=true). Their operator-managed services now exist.
+  apply_traefik_routes
 }
 
 function init_namespace() {
@@ -168,6 +172,8 @@ function apply_network_orderers() {
 
 function stop_services() {
   push_fn "Stopping Fabric Services"
+
+  delete_traefik_routes
 
   undo_kustomization config/console
   undo_kustomization config/cas

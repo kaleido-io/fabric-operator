@@ -31,6 +31,16 @@ function kind_create() {
   local ingress_http_port=${NGINX_HTTP_PORT}
   local ingress_https_port=${NGINX_HTTPS_PORT}
 
+  # When Traefik is enabled it runs alongside ingress-nginx on its own host port
+  # (TRAEFIK_HTTPS_PORT, default 8443), so expose that port from the KinD node too.
+  local traefik_port_mapping=""
+  if [ "${TRAEFIK_INGRESS}" = true ]; then
+    traefik_port_mapping="
+      - containerPort: ${TRAEFIK_HTTPS_PORT}
+        hostPort: ${TRAEFIK_HTTPS_PORT}
+        protocol: TCP"
+  fi
+
   # the 'ipvs'proxy mode permits better HA abilities
 
   cat <<EOF | kind create cluster --name $CLUSTER_NAME --image $CLUSTER_IMAGE --config=-
@@ -51,7 +61,7 @@ nodes:
         protocol: TCP
       - containerPort: 443
         hostPort: ${ingress_https_port}
-        protocol: TCP
+        protocol: TCP${traefik_port_mapping}
 #networking:
 #  kubeProxyMode: "ipvs"
 

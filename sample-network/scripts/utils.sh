@@ -146,7 +146,12 @@ function export_peer_context() {
 #  export FABRIC_LOGGING_SPEC=DEBUG
 
   export FABRIC_CFG_PATH=${PWD}/config
-  export CORE_PEER_ADDRESS=${NS}-${org}-${peer}-peer.${INGRESS_DOMAIN}:443
+  # Peers routed through Traefik are reached on the Traefik port; all others on
+  # the ingress-nginx :443 (node_ingress_port is a no-op returning 443 unless
+  # TRAEFIK_INGRESS=true — see scripts/traefik.sh).
+  local peer_port=443
+  command -v node_ingress_port >/dev/null 2>&1 && peer_port=$(node_ingress_port peer ${org}-${peer})
+  export CORE_PEER_ADDRESS=${NS}-${org}-${peer}-peer.${INGRESS_DOMAIN}:${peer_port}
   export CORE_PEER_LOCALMSPID=Org${orgnum}MSP
   export CORE_PEER_TLS_ENABLED=true
   export CORE_PEER_MSPCONFIGPATH=${TEMP_DIR}/enrollments/${org}/users/${org}admin/msp

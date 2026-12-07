@@ -59,6 +59,30 @@ context LOCAL_REGISTRY_INTERFACE  127.0.0.1
 context NGINX_HTTP_PORT           80
 context NGINX_HTTPS_PORT          443
 
+# Traefik ingress (optional, in addition to ingress-nginx). When enabled, the
+# nodes listed in TRAEFIK_NODES are routed through a Traefik controller on
+# TRAEFIK_HTTPS_PORT using TLS-passthrough IngressRouteTCP custom resources,
+# while every other node stays on ingress-nginx (:443). One network therefore
+# exercises both controllers. See scripts/traefik.sh.
+context TRAEFIK_INGRESS           false
+context TRAEFIK_HTTPS_PORT        8443
+context TRAEFIK_NODES             "peer:org2-peer1 orderer:org0-orderersnode1"
+
+# Per-node ingress overrides substituted into config/peers/org2-peer1.yaml.
+# Defaults keep org2-peer1 on ingress-nginx (:443, nginx class). With Traefik
+# enabled this peer is routed through Traefik on TRAEFIK_HTTPS_PORT instead, so
+# its advertised endpoint port and ingress class flip accordingly. (The Traefik
+# orderer node needs no CR change: it keeps its nginx Ingress and additionally
+# gets an IngressRouteTCP; clients simply address it on TRAEFIK_HTTPS_PORT.)
+if [ "${TRAEFIK_INGRESS}" = true ]; then
+  context ORG2_PEER1_INGRESS_CLASS   "traefik-passthrough"
+  context ORG2_PEER1_INGRESS_PORT    ${TRAEFIK_HTTPS_PORT}
+else
+  context ORG2_PEER1_INGRESS_CLASS   ""
+  context ORG2_PEER1_INGRESS_PORT    443
+fi
+export ORG2_PEER1_INGRESS_CLASS ORG2_PEER1_INGRESS_PORT
+
 context CONSOLE_DOMAIN            ${INGRESS_DOMAIN}
 context CONSOLE_USERNAME          admin
 context CONSOLE_PASSWORD          password
@@ -171,6 +195,7 @@ function print_help() {
 . scripts/test_network.sh
 . scripts/channel.sh
 . scripts/chaincode.sh
+. scripts/traefik.sh
 
 # check for kind, kubectl, etc.
 check_prereqs

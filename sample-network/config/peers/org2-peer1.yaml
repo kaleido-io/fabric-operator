@@ -25,7 +25,14 @@ spec:
     - ecr-creds
   version: "${FABRIC_VERSION}"
   domain: "${INGRESS_DOMAIN}"
-  peerExternalEndpoint: "test-network-org2-peer1-peer.${INGRESS_DOMAIN}:443"
+  # Port + ingress class are substituted from the environment. Defaults
+  # (443 / "") keep this peer on ingress-nginx; with TRAEFIK_INGRESS=true the
+  # network script sets these to the Traefik port and a non-nginx class so the
+  # peer is served solely by Traefik's IngressRouteTCP (ingress-nginx ignores a
+  # non-nginx class; Traefik's KubernetesCRD provider ignores plain Ingress).
+  peerExternalEndpoint: "test-network-org2-peer1-peer.${INGRESS_DOMAIN}:${ORG2_PEER1_INGRESS_PORT}"
+  ingress:
+    class: "${ORG2_PEER1_INGRESS_CLASS}"
   license:
     accept: true
   action:
